@@ -50,11 +50,11 @@ class VpnService : BaseVpnService(),
             .apply { acquire() }
     }
 
-    @Suppress("EXPERIMENTAL_API_USAGE")
-    override fun killProcesses() {
+    override fun hasTunnel() = conn != null
+
+    override fun closeTunnel() {
         conn?.close()
         conn = null
-        super.killProcesses()
     }
 
     override fun onBind(intent: Intent) = when (intent.action) {
@@ -194,7 +194,10 @@ class VpnService : BaseVpnService(),
 
         metered = DataStore.meteredNetwork
         if (Build.VERSION.SDK_INT >= 29) builder.setMetered(metered)
+        // Android replaces the old tunnel in one step, so close it only after that.
+        val held = conn
         conn = builder.establish() ?: throw NullConnectionException()
+        held?.close()
 
         return conn!!.fd
     }
@@ -212,6 +215,7 @@ class VpnService : BaseVpnService(),
 
     override fun onDestroy() {
         DataStore.vpnService = null
+        closeTunnel()
         super.onDestroy()
         data.binder.close()
     }

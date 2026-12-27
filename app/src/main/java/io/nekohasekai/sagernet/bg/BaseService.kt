@@ -16,6 +16,7 @@ import io.nekohasekai.sagernet.bg.proto.ProxyInstance
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.dynamic.DynamicController
+import io.nekohasekai.sagernet.dynamic.KillSwitch
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.plugin.PluginManager
 import io.nekohasekai.sagernet.utils.DefaultNetworkListener
@@ -38,6 +39,9 @@ class BaseService {
          * Idle state is only used by UI and will never be returned by BaseService.
          */
         Idle, Connecting(true, true, false), Connected(true, true, true), Stopping, Stopped,
+
+        /** No config is running, but the tunnel is kept so that no traffic leaves outside it. */
+        Blocked(true, false, false),
     }
 
     interface ExpectedException
@@ -82,6 +86,14 @@ class BaseService {
             }
         }
         var closeReceiverRegistered = false
+
+        /** The tunnel is kept without a running config. */
+        @Volatile
+        var tunnelHeld = false
+
+        /** The user stopped the VPN while a restart was still shutting down the old config. */
+        @Volatile
+        var stopRequested = false
 
         val binder = Binder(this)
         var connectingJob: Job? = null
@@ -184,7 +196,8 @@ class BaseService {
 
         fun reload() {
             if (DataStore.selectedProxy == 0L) {
-                stopRunner(false, (this as Context).getString(R.string.profile_empty))
+                stopRunner(false, (this as Context).getString(R.string.profile_empty), failure = true)
+                return
             }
             if (canReloadSelector()) {
                 val ent = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
@@ -226,6 +239,11 @@ class BaseService {
             else startService(Intent(this, javaClass))
         }
 
+        /** Whether a VPN tunnel is open; always false in proxy-only mode. */
+        fun hasTunnel(): Boolean = false
+
+        fun closeTunnel() {}
+
         fun killProcesses() {
             data.proxy?.close()
             wakeLock?.apply {
@@ -237,13 +255,26 @@ class BaseService {
             }
         }
 
-        fun stopRunner(restart: Boolean = false, msg: String? = null) {
+        /** @param failure the config stopped by itself; a deliberate stop always opens the tunnel */
+        fun stopRunner(restart: Boolean = false, msg: String? = null, failure: Boolean = false) {
             DataStore.baseService = null
             DataStore.vpnService = null
 
-            if (data.state == State.Stopping) return
-            if (!restart) DynamicController.stop()
-            data.notification?.destroy()
+            if (data.state == State.Stopping) {
+                if (!restart && !failure) data.stopRequested = true
+                return
+            }
+            data.stopRequested = false
+            val action = KillSwitch.onStop(
+                enabled = DataStore.killSwitch,
+                hasTunnel = hasTunnel(),
+                restart = restart,
+                failure = failure,
+                wasProtected = data.state == State.Connected || data.tunnelHeld,
+            )
+            val keepTunnel = action != KillSwitch.Action.RELEASE
+            if (!restart && !keepTunnel) DynamicController.stop()
+            data.notification?.destroy(keepForeground = keepTunnel)
             data.notification = null
             this as Service
 
@@ -251,21 +282,41 @@ class BaseService {
 
             runOnMainDispatcher {
                 data.connectingJob?.cancelAndJoin() // ensure stop connecting first
-                // we use a coroutineScope here to allow clean-up in parallel
-                coroutineScope {
-                    killProcesses()
-                    val data = data
-                    if (data.closeReceiverRegistered) {
-                        unregisterReceiver(data.receiver)
-                        data.closeReceiverRegistered = false
+                if (!keepTunnel) closeTunnel()
+                killProcesses()
+                data.proxy = null
+
+                if (keepTunnel && !data.stopRequested) {
+                    data.tunnelHeld = true
+                    if (action == KillSwitch.Action.HOLD) {
+                        // Started directly: the service is still in the foreground, so there is
+                        // no moment in which a stop could get lost or Android could refuse a start.
+                        data.state = State.Stopped
+                        (this@Interface as Service).onStartCommand(null, 0, 0)
+                    } else {
+                        data.changeState(State.Blocked, msg)
+                        ServiceNotification.showBlocked(this@Interface as Service)
+                        DynamicController.requestEvaluation()
                     }
-                    data.proxy = null
+                    return@runOnMainDispatcher
+                }
+
+                if (keepTunnel) {
+                    // The user pressed stop in the meantime
+                    closeTunnel()
+                    DynamicController.stop()
+                }
+                if (keepTunnel || data.tunnelHeld) ServiceNotification.removeForeground(this@Interface as Service)
+                data.tunnelHeld = false
+                if (data.closeReceiverRegistered) {
+                    unregisterReceiver(data.receiver)
+                    data.closeReceiverRegistered = false
                 }
 
                 // change the state
                 data.changeState(State.Stopped, msg)
                 // stop the service if nothing has bound to it
-                if (restart) {
+                if (restart && !data.stopRequested) {
                     try {
                         startRunner()
                     } catch (e: IllegalStateException) {
@@ -334,7 +385,7 @@ class BaseService {
             this as Context
             if (profile == null) { // gracefully shutdown: https://stackoverflow.com/q/47337857/2245107
                 data.notification = createNotification("")
-                stopRunner(false, getString(R.string.profile_empty))
+                stopRunner(false, getString(R.string.profile_empty), failure = true)
                 return Service.START_NOT_STICKY
             }
 
@@ -373,7 +424,7 @@ class BaseService {
             }
 
             data.changeState(State.Connecting)
-            runOnMainDispatcher {
+            data.connectingJob = runOnMainDispatcher {
                 try {
                     data.notification = createNotification(ServiceNotification.genTitle(profile))
 
@@ -384,22 +435,24 @@ class BaseService {
 
                     proxy.processes = GuardedProcessPool {
                         Logs.w(it)
-                        stopRunner(false, it.readableMessage)
+                        stopRunner(false, it.readableMessage, failure = true)
                     }
 
+                    ensureActive() // a stop during init() must not open a new tunnel
                     startProcesses()
+                    data.tunnelHeld = false
                     data.changeState(State.Connected)
 
                     lateInit()
                     DynamicController.start()
                 } catch (_: CancellationException) { // if the job was cancelled, it is canceller's responsibility to call stopRunner
                 } catch (_: UnknownHostException) {
-                    stopRunner(false, getString(R.string.invalid_server))
+                    stopRunner(false, getString(R.string.invalid_server), failure = true)
                 } catch (e: PluginManager.PluginNotFoundException) {
                     Toast.makeText(this@Interface, e.readableMessage, Toast.LENGTH_SHORT).show()
                     Logs.w(e)
                     data.binder.missingPlugin(e.plugin)
-                    stopRunner(false, null)
+                    stopRunner(false, null, failure = true)
                 } catch (exc: Throwable) {
                     if (exc.javaClass.name.endsWith("proxyerror")) {
                         // error from golang
@@ -408,7 +461,9 @@ class BaseService {
                         Logs.w(exc)
                     }
                     stopRunner(
-                        false, "${getString(R.string.service_failed)}: ${exc.readableMessage}"
+                        false,
+                        "${getString(R.string.service_failed)}: ${exc.readableMessage}",
+                        failure = true,
                     )
                 } finally {
                     data.connectingJob = null

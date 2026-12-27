@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.dynamic
 
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -207,12 +208,17 @@ object DynamicController {
         cancelWake()
     }
 
+    /** While the kill switch blocks a failed config, a mode change may still replace it. */
+    private fun canSwitch() = DataStore.serviceState.let {
+        it == BaseService.State.Connected || it == BaseService.State.Blocked
+    }
+
     private fun evaluate() {
         if (SystemClock.elapsedRealtime() < settleUntil) return
         val scope = this.scope ?: return
         val settings = this.settings ?: return
         if (!settings.enabled) return
-        if (DataStore.serviceState != BaseService.State.Connected) return
+        if (!canSwitch()) return
         val selected = DataStore.selectedProxy
         if (selected == 0L) return
 
@@ -253,7 +259,7 @@ object DynamicController {
         synchronized(this) {
             if (this.scope !== scope) return
             if (!running) return
-            if (DataStore.serviceState != BaseService.State.Connected) return
+            if (!canSwitch()) return
             // The settings or the user's choice may have changed while this was computed.
             if (this.settings !== settings) return
             if (DataStore.selectedProxy != selected) {
@@ -303,6 +309,7 @@ object DynamicController {
             .flatMap { it.signals }
             .filterIsInstance<DynamicSignal.Schedule>()
 
+    @SuppressLint("ScheduleExactAlarm", "MissingPermission")
     @Synchronized
     private fun armWake(wakeAtMillis: Long?) {
         cancelWake()
@@ -329,6 +336,17 @@ object DynamicController {
         )
         wakePendingIntent = pendingIntent
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            // Android 12+ allows exact alarms without a permission only for apps that are exempt
+            // from battery optimization. An inexact one can be minutes late on a locked phone.
+            val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+            try {
+                if (exact) {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wakeAtMillis, pendingIntent)
+                    return
+                }
+            } catch (e: SecurityException) {
+                logFailure(e)
+            }
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wakeAtMillis, pendingIntent)
         } else {
             alarmManager.set(AlarmManager.RTC_WAKEUP, wakeAtMillis, pendingIntent)

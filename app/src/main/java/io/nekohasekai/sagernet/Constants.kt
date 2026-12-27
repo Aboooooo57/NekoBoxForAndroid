@@ -154,6 +154,7 @@ object Key {
 
     const val DYNAMIC_SETTINGS = "dynamicSettings"
     const val DYNAMIC_STATUS = "dynamicStatus"
+    const val KILL_SWITCH = "killSwitch"
 }
 
 object TunImplementation {

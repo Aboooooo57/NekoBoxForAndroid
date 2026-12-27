@@ -25,6 +25,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.ProfileManager
@@ -355,6 +356,21 @@ class DynamicFragment : ToolbarFragment(R.layout.layout_dynamic),
                 binding.defaultRow.setOnClickListener {
                     selectDefaultProfile.launch(Intent(requireContext(), ProfileSelectActivity::class.java))
                 }
+                val hasTunnel = DataStore.serviceMode == Key.MODE_VPN
+                binding.killSwitch.setOnCheckedChangeListener(null)
+                binding.killSwitch.isEnabled = hasTunnel
+                binding.killSwitch.isChecked = hasTunnel && DataStore.killSwitch
+                binding.killSwitch.setOnCheckedChangeListener { _, checked ->
+                    runOnDefaultDispatcher {
+                        DataStore.killSwitch = checked
+                        if (!checked && DataStore.serviceState == BaseService.State.Blocked) {
+                            SagerNet.stopService()
+                        }
+                    }
+                }
+                binding.killSwitchSummary.setText(
+                    if (hasTunnel) R.string.kill_switch_summary else R.string.kill_switch_proxy_only
+                )
                 binding.status.text = statusText()
                 binding.hint.isVisible = settings.enabled && restartHint
             }
@@ -410,6 +426,7 @@ class DynamicFragment : ToolbarFragment(R.layout.layout_dynamic),
 
         private fun statusText(): String {
             if (!settings.enabled) return getString(R.string.dynamic_status_off)
+            if (serviceState == BaseService.State.Blocked) return getString(R.string.kill_switch_blocked)
             if (serviceState != BaseService.State.Connected) {
                 return getString(R.string.dynamic_status_not_connected)
             }

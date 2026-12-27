@@ -70,6 +70,12 @@ class TileService : BaseTileService(), SagerConnection.Callback {
                     state = Tile.STATE_UNAVAILABLE
                 }
 
+                BaseService.State.Blocked -> {
+                    icon = iconBusy
+                    label = getString(R.string.kill_switch_blocked)
+                    state = Tile.STATE_ACTIVE
+                }
+
                 BaseService.State.Stopped -> {
                     icon = iconIdle
                     state = Tile.STATE_INACTIVE

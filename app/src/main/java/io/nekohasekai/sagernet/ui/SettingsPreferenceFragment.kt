@@ -134,7 +134,7 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         }
 
         serviceMode.setOnPreferenceChangeListener { _, _ ->
-            if (DataStore.serviceState.started) SagerNet.stopService()
+            if (DataStore.serviceState.canStop) SagerNet.stopService()
             true
         }
 

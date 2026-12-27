@@ -1,5 +1,7 @@
 package io.nekohasekai.sagernet.bg
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -19,6 +21,7 @@ import io.nekohasekai.sagernet.aidl.SpeedDisplayData
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.database.SagerDatabase
+import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.getColorAttr
 import io.nekohasekai.sagernet.ktx.runOnMainDispatcher
@@ -50,6 +53,58 @@ class ServiceNotification(
             val gn = if (DataStore.showGroupInNotification)
                 SagerDatabase.groupDao.getById(ent.groupId)?.displayName() else null
             return if (gn == null) ent.displayName() else "[$gn] ${ent.displayName()}"
+        }
+
+        private const val BLOCKED_CHANNEL = "kill-switch"
+
+        /** Replaces the VPN notification while the kill switch blocks traffic. */
+        fun showBlocked(service: Service) {
+            if (Build.VERSION.SDK_INT >= 26) {
+                service.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                    NotificationChannel(
+                        BLOCKED_CHANNEL,
+                        service.getText(R.string.kill_switch),
+                        NotificationManager.IMPORTANCE_HIGH
+                    )
+                )
+            }
+            fun action(requestCode: Int, action: String) = PendingIntent.getBroadcast(
+                service, requestCode, Intent(action).setPackage(service.packageName), flags
+            )
+            val notification = NotificationCompat.Builder(service, BLOCKED_CHANNEL)
+                .setSmallIcon(R.drawable.ic_service_active)
+                .setContentTitle(service.getText(R.string.kill_switch_blocked))
+                .setContentText(service.getText(R.string.kill_switch_blocked_message))
+                .setStyle(
+                    NotificationCompat.BigTextStyle()
+                        .bigText(service.getText(R.string.kill_switch_blocked_message))
+                )
+                .setContentIntent(SagerNet.configureIntent(service))
+                .setCategory(NotificationCompat.CATEGORY_ERROR)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setOngoing(true)
+                .addAction(0, service.getText(R.string.kill_switch_retry), action(1, Action.RELOAD))
+                .addAction(0, service.getText(R.string.stop), action(2, Action.CLOSE))
+                .build()
+            try {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    service.startForeground(
+                        notificationId, notification, FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED
+                    )
+                } else {
+                    service.startForeground(notificationId, notification)
+                }
+            } catch (e: Exception) {
+                Logs.w(e)
+            }
+        }
+
+        fun removeForeground(service: Service) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
+            } else {
+                service.stopForeground(true)
+            }
         }
     }
 
@@ -209,13 +264,10 @@ class ServiceNotification(
         NotificationManagerCompat.from(service as Service).notify(notificationId, it.build())
     }
 
-    fun destroy() {
+    fun destroy(keepForeground: Boolean = false) {
         listenPostSpeed = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            (service as Service).stopForeground(Service.STOP_FOREGROUND_REMOVE)
-        } else {
-            (service as Service).stopForeground(true)
-        }
+        service as Service
+        if (!keepForeground) removeForeground(service)
         service.unregisterReceiver(this)
     }
 }

@@ -194,6 +194,12 @@
     <string name="dynamic_vpn_off">VPN is off</string>
     <string name="dynamic_restart_blocked">Android blocked the restart after a config switch. Tap to open the app and connect again.</string>
     <string name="dynamic_title">Dynamic</string>
+    <string name="kill_switch">Kill switch</string>
+    <string name="kill_switch_summary">Block traffic while a config switches or if the new one cannot start.</string>
+    <string name="kill_switch_proxy_only">Not available in proxy-only mode, because there is no VPN tunnel.</string>
+    <string name="kill_switch_blocked">Traffic blocked</string>
+    <string name="kill_switch_blocked_message">The config could not start. Retry, choose another config, or stop to use your normal internet.</string>
+    <string name="kill_switch_retry">Retry</string>
     <string name="dynamic_enabled">Enabled</string>
     <string name="dynamic_default_config">Default config</string>
     <string name="dynamic_config">Config</string>

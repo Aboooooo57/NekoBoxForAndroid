@@ -101,6 +101,7 @@ class StatsBar @JvmOverloads constructor(
                     when (state) {
                         BaseService.State.Connecting -> R.string.connecting
                         BaseService.State.Stopping -> R.string.stopping
+                        BaseService.State.Blocked -> R.string.kill_switch_blocked
                         else -> R.string.not_connected
                     }
                 )
