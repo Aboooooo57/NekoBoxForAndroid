@@ -153,6 +153,7 @@ object Key {
     const val ENABLE_CLASH_API = "enableClashAPI"
 
     const val DYNAMIC_SETTINGS = "dynamicSettings"
+    const val DYNAMIC_STATUS = "dynamicStatus"
 }
 
 object TunImplementation {

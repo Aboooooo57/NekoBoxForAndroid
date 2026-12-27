@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import io.nekohasekai.sagernet.Action
+import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.bg.BaseService
@@ -62,6 +63,11 @@ object DynamicController {
     private var wakeReceiver: BroadcastReceiver? = null
 
     @Volatile
+    private var lastStatus: DynamicStatus? = null
+    @Volatile
+    private var lastSwitchMillis = 0L
+
+    @Volatile
     private var wakeDelayJob: Job? = null
     @Volatile
     private var wakePendingIntent: PendingIntent? = null
@@ -84,6 +90,8 @@ object DynamicController {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         state = DynamicResolver.State()
         lastKnownSelection = DataStore.selectedProxy
+        lastStatus = null
+        lastSwitchMillis = 0L
         val loaded = DynamicSettingsStore.load()
         settings = loaded
         if (loaded.enabled) {
@@ -102,6 +110,9 @@ object DynamicController {
         settings = null
         state = DynamicResolver.State()
         lastKnownSelection = 0L
+        lastStatus = null
+        lastSwitchMillis = 0L
+        DataStore.configurationStore.remove(Key.DYNAMIC_STATUS)
     }
 
     @Synchronized
@@ -140,6 +151,9 @@ object DynamicController {
         unregisterSignals()
         if (!loaded.enabled) {
             state = DynamicResolver.State()
+            lastStatus = null
+            lastSwitchMillis = 0L
+            DataStore.configurationStore.remove(Key.DYNAMIC_STATUS)
             return
         }
         if (!wasEnabled) {
@@ -245,6 +259,7 @@ object DynamicController {
                 is DynamicResolver.Decision.SwitchTo -> {
                     val id = decision.profileId
                     lastKnownSelection = id
+                    lastSwitchMillis = System.currentTimeMillis()
                     DataStore.selectedProxy = id
                     switching = true
                     Logs.i("Dynamic: switching config")
@@ -252,6 +267,20 @@ object DynamicController {
                 }
 
                 else -> Unit
+            }
+
+            val status = DynamicStatus(
+                activeModeId = result.state.appliedModeId,
+                manualOverride = result.state.manualOverride,
+                activeSignals = activeSignals.map { it.typeTag() }.distinct(),
+                lastSwitchMillis = lastSwitchMillis,
+            )
+            if (status != lastStatus) {
+                lastStatus = status
+                DataStore.configurationStore.putString(
+                    Key.DYNAMIC_STATUS,
+                    DynamicStatusJson.toJson(status)
+                )
             }
 
             armWake(wakeAt)

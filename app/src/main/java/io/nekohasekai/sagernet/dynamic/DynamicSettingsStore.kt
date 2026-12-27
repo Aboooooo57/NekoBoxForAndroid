@@ -16,4 +16,11 @@ object DynamicSettingsStore {
             Intent(Action.DYNAMIC_SETTINGS_CHANGED).setPackage(SagerNet.application.packageName)
         )
     }
+
+    @Synchronized
+    fun update(transform: (DynamicSettings) -> DynamicSettings): DynamicSettings {
+        val updated = transform(load())
+        save(updated)
+        return updated
+    }
 }

@@ -94,6 +94,7 @@ class MainActivity : ThemedActivity(),
         binding.stats.setOnClickListener { if (DataStore.serviceState.connected) binding.stats.testConnection() }
 
         setContentView(binding.root)
+        lastSeenSelectedProxy = DataStore.selectedProxy
         changeState(BaseService.State.Idle)
         connection.connect(this, this)
         DataStore.configurationStore.registerChangeListener(this)
@@ -336,6 +337,7 @@ class MainActivity : ThemedActivity(),
 
             R.id.nav_group -> displayFragment(GroupFragment())
             R.id.nav_route -> displayFragment(RouteFragment())
+            R.id.nav_dynamic -> displayFragment(DynamicFragment())
             R.id.nav_settings -> displayFragment(SettingsFragment())
             R.id.nav_traffic -> displayFragment(WebviewFragment())
             R.id.nav_tools -> displayFragment(ToolsFragment())
@@ -378,8 +380,21 @@ class MainActivity : ThemedActivity(),
         }
     }
 
+    private var lastSeenSelectedProxy = 0L
+
     override fun stateChanged(state: BaseService.State, profileName: String?, msg: String?) {
         changeState(state, msg, true)
+        if (state == BaseService.State.Connected) {
+            val selected = DataStore.selectedProxy
+            if (selected != lastSeenSelectedProxy) {
+                val old = lastSeenSelectedProxy
+                lastSeenSelectedProxy = selected
+                runOnDefaultDispatcher {
+                    if (old != 0L) ProfileManager.postUpdate(old, true)
+                    ProfileManager.postUpdate(selected, true)
+                }
+            }
+        }
     }
 
     val connection = SagerConnection(SagerConnection.CONNECTION_ID_MAIN_ACTIVITY_FOREGROUND, true)

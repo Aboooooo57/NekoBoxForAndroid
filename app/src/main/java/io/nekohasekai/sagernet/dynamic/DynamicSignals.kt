@@ -15,7 +15,6 @@ import android.os.Handler
 import android.os.Looper
 import androidx.car.app.connection.CarConnection
 import androidx.core.content.ContextCompat
-import androidx.core.content.getSystemService
 import androidx.lifecycle.Observer
 import io.nekohasekai.sagernet.ktx.broadcastReceiver
 import java.util.TimeZone
@@ -90,23 +89,10 @@ class DynamicSignals(
         }
 
         if (usesDnd || usesLearned) {
-            val filter = readInterruptionFilter()
-            if (filter != null) {
+            if (DoNotDisturbReader.isActive(app)) {
                 if (usesDnd) active.add(DynamicSignal.AnyDoNotDisturb)
-                if (usesLearned && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val policy = readConsolidatedPolicy()
-                    if (policy != null) {
-                        active.add(
-                            DynamicSignal.LearnedMode(
-                                interruptionFilter = filter,
-                                priorityCategories = policy.priorityCategories,
-                                priorityCallSenders = policy.priorityCallSenders,
-                                priorityMessageSenders = policy.priorityMessageSenders,
-                                suppressedVisualEffects = policy.suppressedVisualEffects,
-                                priorityConversationSenders = policy.priorityConversationSenders,
-                            )
-                        )
-                    }
+                if (usesLearned) {
+                    DoNotDisturbReader.readLearned(app)?.let { active.add(it) }
                 }
             }
         }
@@ -286,30 +272,4 @@ class DynamicSignals(
 
     private fun isTracked(address: String): Boolean =
         trackedAddresses.contains(address.uppercase())
-
-    private fun readInterruptionFilter(): Int? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
-        return try {
-            val filter = app.getSystemService<NotificationManager>()?.currentInterruptionFilter
-                ?: return null
-            when (filter) {
-                NotificationManager.INTERRUPTION_FILTER_PRIORITY,
-                NotificationManager.INTERRUPTION_FILTER_ALARMS,
-                NotificationManager.INTERRUPTION_FILTER_NONE -> filter
-
-                else -> null
-            }
-        } catch (_: SecurityException) {
-            null
-        }
-    }
-
-    private fun readConsolidatedPolicy(): NotificationManager.Policy? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        return try {
-            app.getSystemService<NotificationManager>()?.consolidatedNotificationPolicy
-        } catch (_: SecurityException) {
-            null
-        }
-    }
 }
