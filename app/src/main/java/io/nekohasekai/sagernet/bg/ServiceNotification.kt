@@ -110,6 +110,10 @@ class ServiceNotification(
 
     var listenPostSpeed = true
 
+    /** Set by [destroy]. A post that was still queued must not bring the notification back. */
+    @Volatile
+    private var destroyed = false
+
     suspend fun postNotificationSpeedUpdate(stats: SpeedDisplayData) {
         useBuilder {
             if (showDirectSpeed) {
@@ -241,6 +245,7 @@ class ServiceNotification(
 
     private suspend fun show() =
         useBuilder {
+            if (destroyed) return@useBuilder
             try {
                 if (Build.VERSION.SDK_INT >= 34) {
                     (service as Service).startForeground(
@@ -261,10 +266,12 @@ class ServiceNotification(
         }
 
     private suspend fun update() = useBuilder {
+        if (destroyed) return@useBuilder
         NotificationManagerCompat.from(service as Service).notify(notificationId, it.build())
     }
 
     fun destroy(keepForeground: Boolean = false) {
+        destroyed = true
         listenPostSpeed = false
         service as Service
         if (!keepForeground) removeForeground(service)
