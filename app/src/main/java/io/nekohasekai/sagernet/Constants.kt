@@ -186,4 +186,6 @@ object Action {
 
     // const val SWITCH_WAKE_LOCK = "io.nekohasekai.sagernet.SWITCH_WAKELOCK"
     const val RESET_UPSTREAM_CONNECTIONS = "moe.nb4a.dynamic.RESET_UPSTREAM_CONNECTIONS"
+    const val DYNAMIC_SETTINGS_CHANGED = "moe.nb4a.dynamic.DYNAMIC_SETTINGS_CHANGED"
+    const val DYNAMIC_ALARM = "moe.nb4a.dynamic.DYNAMIC_ALARM"
 }

@@ -190,6 +190,9 @@
     <!-- notification category -->
     <string name="service_vpn">VPN Service</string>
     <string name="service_proxy">Proxy Service</string>
+    <string name="dynamic_modes">Dynamic modes</string>
+    <string name="dynamic_vpn_off">VPN is off</string>
+    <string name="dynamic_restart_blocked">Android blocked the restart after a config switch. Tap to open the app and connect again.</string>
     <string name="forward_success">Proxy started.</string>
     <string name="invalid_server">Invalid server name</string>
     <string name="service_failed">Failed: </string>

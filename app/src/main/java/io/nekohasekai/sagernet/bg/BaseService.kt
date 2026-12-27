@@ -15,6 +15,7 @@ import io.nekohasekai.sagernet.aidl.ISagerNetServiceCallback
 import io.nekohasekai.sagernet.bg.proto.ProxyInstance
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.SagerDatabase
+import io.nekohasekai.sagernet.dynamic.DynamicController
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.plugin.PluginManager
 import io.nekohasekai.sagernet.utils.DefaultNetworkListener
@@ -49,7 +50,11 @@ class BaseService {
         val receiver = broadcastReceiver { ctx, intent ->
             when (intent.action) {
                 Intent.ACTION_SHUTDOWN -> service.persistStats()
-                Action.RELOAD -> service.reload()
+                Action.RELOAD -> {
+                    service.reload()
+                    DynamicController.requestEvaluation()
+                }
+                Action.DYNAMIC_SETTINGS_CHANGED -> DynamicController.onSettingsChanged()
                 // Action.SWITCH_WAKE_LOCK -> runOnDefaultDispatcher { service.switchWakeLock() }
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -237,6 +242,7 @@ class BaseService {
             DataStore.vpnService = null
 
             if (data.state == State.Stopping) return
+            if (!restart) DynamicController.stop()
             data.notification?.destroy()
             data.notification = null
             this as Service
@@ -259,7 +265,17 @@ class BaseService {
                 // change the state
                 data.changeState(State.Stopped, msg)
                 // stop the service if nothing has bound to it
-                if (restart) startRunner() else {
+                if (restart) {
+                    try {
+                        startRunner()
+                    } catch (e: IllegalStateException) {
+                        if (DynamicController.onRestartBlocked()) {
+                            stopSelf()
+                        } else {
+                            throw e
+                        }
+                    }
+                } else {
                     stopSelf()
                 }
             }
@@ -328,6 +344,7 @@ class BaseService {
             if (!data.closeReceiverRegistered) {
                 val filter = IntentFilter().apply {
                     addAction(Action.RELOAD)
+                    addAction(Action.DYNAMIC_SETTINGS_CHANGED)
                     addAction(Intent.ACTION_SHUTDOWN)
                     addAction(Action.CLOSE)
                     // addAction(Action.SWITCH_WAKE_LOCK)
@@ -374,6 +391,7 @@ class BaseService {
                     data.changeState(State.Connected)
 
                     lateInit()
+                    DynamicController.start()
                 } catch (_: CancellationException) { // if the job was cancelled, it is canceller's responsibility to call stopRunner
                 } catch (_: UnknownHostException) {
                     stopRunner(false, getString(R.string.invalid_server))
