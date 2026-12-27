@@ -16,6 +16,7 @@ import android.os.Looper
 import androidx.car.app.connection.CarConnection
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Observer
+import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.broadcastReceiver
 import java.util.TimeZone
 
@@ -49,10 +50,22 @@ class DynamicSignals(
         val usesLearned = enabledModes.any { mode -> mode.signals.any { it is DynamicSignal.LearnedMode } }
         val usesSchedule = enabledModes.any { mode -> mode.signals.any { it is DynamicSignal.Schedule } }
 
-        if (usesCar) registerCar()
-        if (usesBluetooth) registerBluetooth(settings)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && (usesDnd || usesLearned)) registerDnd()
-        if (usesSchedule) registerSchedule()
+        // One signal that cannot be registered must not take the others down with it.
+        if (usesCar) attempt { registerCar() }
+        if (usesBluetooth) attempt { registerBluetooth(settings) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && (usesDnd || usesLearned)) {
+            attempt { registerDnd() }
+        }
+        if (usesSchedule) attempt { registerSchedule() }
+    }
+
+    private inline fun attempt(register: () -> Unit) {
+        try {
+            register()
+        } catch (e: RuntimeException) {
+            // Only the type, because messages may contain device addresses.
+            Logs.w("Dynamic: ${e.javaClass.simpleName}")
+        }
     }
 
     fun unregister() {
@@ -117,7 +130,6 @@ class DynamicSignals(
 
     private fun registerCar() {
         carActive = false
-        val connection = carConnection ?: CarConnection(app).also { carConnection = it }
         val observer = Observer<Int> { value ->
             carActive = value == CarConnection.CONNECTION_TYPE_PROJECTION
             onChanged()
@@ -126,7 +138,11 @@ class DynamicSignals(
         mainHandler.post {
             // Guard against unregister()/stop() running before this post.
             if (carObserver === observer) {
-                connection.type.observeForever(observer)
+                attempt {
+                    // CarConnection creates a Handler, so it must be built on the main thread.
+                    val connection = carConnection ?: CarConnection(app).also { carConnection = it }
+                    connection.type.observeForever(observer)
+                }
             }
         }
     }
@@ -135,10 +151,9 @@ class DynamicSignals(
         carActive = false
         val observer = carObserver
         carObserver = null
-        val connection = carConnection
-        if (observer != null && connection != null) {
+        if (observer != null) {
             mainHandler.post {
-                connection.type.removeObserver(observer)
+                carConnection?.type?.removeObserver(observer)
             }
         }
     }
