@@ -111,6 +111,9 @@ class DynamicFragment : ToolbarFragment(R.layout.layout_dynamic),
                 return true
             }
 
+            // Swiping is off (see getSwipeDirs)
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
+
             override fun clearView(
                 recyclerView: RecyclerView,
                 viewHolder: RecyclerView.ViewHolder,
