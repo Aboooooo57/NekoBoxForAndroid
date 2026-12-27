@@ -430,9 +430,13 @@ class MainActivity : ThemedActivity(),
 
     override fun cbSelectorUpdate(id: Long) {
         val old = DataStore.selectedProxy
+        // An automatic switch has already changed selectedProxy in the :bg process
+        val lastSeen = lastSeenSelectedProxy
+        lastSeenSelectedProxy = id
         DataStore.selectedProxy = id
         DataStore.currentProfile = id
         runOnDefaultDispatcher {
+            if (lastSeen != 0L && lastSeen != old) ProfileManager.postUpdate(lastSeen, true)
             ProfileManager.postUpdate(old, true)
             ProfileManager.postUpdate(id, true)
         }

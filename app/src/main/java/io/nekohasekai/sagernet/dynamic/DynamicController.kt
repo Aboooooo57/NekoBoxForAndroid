@@ -22,6 +22,7 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.broadcastReceiver
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,6 +73,12 @@ object DynamicController {
     @Volatile
     private var wakePendingIntent: PendingIntent? = null
 
+    // A failure here must never take down the process that runs the VPN.
+    private val errorHandler = CoroutineExceptionHandler { _, e -> logFailure(e) }
+
+    /** Logs only the type, because messages may contain device addresses. */
+    private fun logFailure(e: Throwable) = Logs.w("Dynamic: ${e.javaClass.simpleName}")
+
     @Synchronized
     fun start() {
         switching = false
@@ -87,7 +94,7 @@ object DynamicController {
             return
         }
         running = true
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + errorHandler)
         state = DynamicResolver.State()
         lastKnownSelection = DataStore.selectedProxy
         lastStatus = null
@@ -177,8 +184,12 @@ object DynamicController {
         wakeReceiver = receiver
 
         val signals = DynamicSignals(app, ::requestEvaluation)
-        signals.register(settings)
         this.signals = signals
+        try {
+            signals.register(settings)
+        } catch (e: RuntimeException) {
+            logFailure(e)
+        }
 
         settleUntil = SystemClock.elapsedRealtime() + 2000L
         scope?.launch {

@@ -217,7 +217,7 @@
     <string name="dynamic_add">Add</string>
     <string name="dynamic_add_mode">Add mode</string>
     <string name="dynamic_delete_mode_message">Delete this mode?</string>
-    <string name="dynamic_battery_message">Android may delay switching while the phone sleeps.</string>
+    <string name="dynamic_battery_message">Without this, Android may delay a switch or stop the VPN from restarting in the background. Turn off battery optimization?</string>
     <string name="dynamic_not_now">Not now</string>
     <string name="dynamic_no_signals">No signals</string>
     <string name="dynamic_add_signal">Add signal</string>
