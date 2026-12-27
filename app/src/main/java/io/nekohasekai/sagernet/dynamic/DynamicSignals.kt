@@ -92,7 +92,10 @@ class DynamicSignals(
             if (DoNotDisturbReader.isActive(app)) {
                 if (usesDnd) active.add(DynamicSignal.AnyDoNotDisturb)
                 if (usesLearned) {
-                    DoNotDisturbReader.readLearned(app)?.let { active.add(it) }
+                    // Report only a reading that was learned, so the status does not claim a match.
+                    DoNotDisturbReader.readLearned(app)
+                        ?.takeIf { reading -> enabledModes.any { reading in it.signals } }
+                        ?.let { active.add(it) }
                 }
             }
         }

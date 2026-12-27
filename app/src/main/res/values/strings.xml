@@ -228,7 +228,7 @@
     <string name="dynamic_no_paired_devices">No paired Bluetooth devices.</string>
     <string name="dynamic_bluetooth_permission_denied">Paired devices cannot be read or detected without Bluetooth permission.</string>
     <string name="dynamic_learned_unsupported">Learned mode is not supported on this Android version.</string>
-    <string name="dynamic_learned_message">Turn the mode on in your phone\'s settings, come back here and tap Learn.</string>
+    <string name="dynamic_learned_message">Turn the mode on in your phone\'s settings, come back here with the Back button and tap Learn.</string>
     <string name="dynamic_learn">Learn</string>
     <string name="dynamic_no_active_mode">No active mode found. Turn it on first.</string>
     <string name="dynamic_learned_conflict">\"%1$s\" has the same reading, so the app cannot tell the two modes apart. Add it anyway?</string>
